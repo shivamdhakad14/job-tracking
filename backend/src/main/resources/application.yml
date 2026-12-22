@@ -2,7 +2,9 @@ spring:
   application:
     name: job-tracker
   config:
-    import: "optional:file:../.env[.properties]"
+    import:
+      - "optional:file:.env[.properties]"      # run from project root (IntelliJ)
+      - "optional:file:../.env[.properties]"   # run from backend/ (mvn)
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/jobtracker}
     username: ${DB_USERNAME:jobtracker}

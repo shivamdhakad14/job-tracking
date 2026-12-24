@@ -53,6 +53,7 @@ jobs:
       - name: Check that the app starts and migrations run
         env:
           DB_PASSWORD: ci-only-password
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
         run: |
           java -jar target/job-tracker-backend-*.jar > app.log 2>&1 &
           for i in $(seq 1 30); do

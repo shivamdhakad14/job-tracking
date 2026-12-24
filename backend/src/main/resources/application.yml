@@ -1,4 +1,6 @@
 spring:
+  profiles:
+    active: dev
   application:
     name: job-tracker
   config:
@@ -13,6 +15,8 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  flyway:
+    enabled: true
 
 server:
   port: ${SERVER_PORT:8080}

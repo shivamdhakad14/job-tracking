@@ -14,5 +14,20 @@ services:
       interval: 5s
       retries: 10
 
+  redis:
+    image: redis:7.2-alpine
+    container_name: jobt_racking_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
 volumes:
   pgdata:
+  redis-data:

@@ -1,0 +1,119 @@
+<div class="page-frame">
+  <div class="browser-frame">
+    <main class="auth-layout">
+      <section class="form-side">
+        <div class="form-content">
+          <div class="form-heading">
+            <h1>{{ title }}</h1>
+            <p>{{ subtitle }}</p>
+          </div>
+
+          @if (registrationComplete) {
+            <div class="confirmation-actions">
+              @if (notice) { <div class="message success" role="status">{{ notice }}</div> }
+              @if (error) { <div class="message error" role="alert">{{ error }}</div> }
+              <button class="primary-button" type="button" (click)="requestResend()" [disabled]="busy">
+                {{ busy ? 'Please wait…' : 'Resend verification email' }}
+              </button>
+              <a class="text-link" routerLink="/login">Back to sign in</a>
+            </div>
+          } @else if (mode === 'help') {
+            <div class="help-actions">
+              <a class="text-link" routerLink="/login">Back to sign in</a>
+            </div>
+          } @else {
+            @if (mode === 'login') {
+              <div class="social-login">
+                <button class="google-button" type="button" (click)="openGoogleDemo()">
+                  <span class="google-mark" aria-hidden="true">G</span>
+                  Continue with Google
+                </button>
+                <div class="login-divider"><span>or</span></div>
+              </div>
+            }
+            <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+              @if (mode === 'register') {
+                <div class="name-row">
+                  <div class="field">
+                    <label for="firstName">First name</label>
+                    <input id="firstName" formControlName="firstName" autocomplete="given-name" maxlength="100" />
+                  </div>
+                  <div class="field">
+                    <label for="lastName">Last name</label>
+                    <input id="lastName" formControlName="lastName" autocomplete="family-name" maxlength="100" />
+                  </div>
+                </div>
+              }
+              @if (mode !== 'verify') {
+                <div class="field">
+                  <label for="email">Email</label>
+                  <input id="email" type="email" formControlName="email" autocomplete="email"
+                    placeholder="you@example.com" [attr.aria-invalid]="invalid('email')" />
+                  @if (invalid('email')) { <span class="field-error">Enter a valid email address.</span> }
+                </div>
+              }
+              @if (mode === 'login' || mode === 'register') {
+                <div class="field">
+                  <label for="password">Password</label>
+                  <div class="password-input">
+                    <input id="password" [type]="showPassword ? 'text' : 'password'" formControlName="password"
+                      [attr.autocomplete]="mode === 'register' ? 'new-password' : 'current-password'"
+                      placeholder="Enter your password" [attr.aria-invalid]="invalid('password')" />
+                    <button class="eye-button" type="button" (click)="showPassword = !showPassword"
+                      [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'">
+                      <jt-icon [name]="showPassword ? 'eye' : 'eye-off'" />
+                    </button>
+                  </div>
+                  @if (invalid('password')) {
+                    <span class="field-error">{{ mode === 'register' ? 'Use 8 to 72 characters.' : 'Enter your password.' }}</span>
+                  }
+                </div>
+              }
+              @if (error) { <div class="message error" role="alert">{{ error }}</div> }
+              @if (notice) { <div class="message success" role="status">{{ notice }}</div> }
+              @if (showLoginResend) {
+                <button class="secondary-button" type="button" (click)="requestResend()" [disabled]="busy">
+                  {{ busy ? 'Please wait…' : 'Resend verification email' }}
+                </button>
+              }
+              @if (!verified && !(mode === 'register' && notice)) {
+                <button class="primary-button" type="submit" [disabled]="busy">
+                  {{ busy ? 'Please wait…' : mode === 'login' ? 'Continue' : mode === 'register' ? 'Create account' : mode === 'verify' ? 'Verify email' : 'Send verification email' }}
+                </button>
+              }
+            </form>
+            <div class="form-links">
+              @if (mode === 'login') {
+                <p>New to Job Tracker? <a routerLink="/register">Create an account</a></p>
+                <a class="subtle-link" routerLink="/help">Have trouble signing in?</a>
+              } @else if (mode === 'verify') {
+                <a routerLink="/login">Back to sign in</a>
+                <a class="subtle-link" routerLink="/resend-verification">Request a new link</a>
+              } @else {
+                <a routerLink="/login">Back to sign in</a>
+              }
+            </div>
+          }
+        </div>
+        <footer class="form-footer">Job Tracker <span>·</span> Your personal application workspace</footer>
+      </section>
+      <jt-preview />
+    </main>
+  </div>
+  <dialog #resendDialog class="resend-dialog" aria-labelledby="resend-title" aria-describedby="resend-description"
+    (cancel)="$event.preventDefault(); cancelResend()">
+    <h2 id="resend-title">Resend verification email?</h2>
+    <p id="resend-description">Send a new verification link to <strong>{{ pendingResendEmail }}</strong>?</p>
+    <div class="dialog-actions">
+      <button class="secondary-button" type="button" autofocus (click)="cancelResend()">Cancel</button>
+      <button class="primary-button" type="button" (click)="confirmResend()">Send email</button>
+    </div>
+  </dialog>
+  <dialog #googleDemoDialog class="resend-dialog" aria-labelledby="google-demo-title" aria-describedby="google-demo-description">
+    <h2 id="google-demo-title">Google sign-in</h2>
+    <p id="google-demo-description">This is a preview. Google sign-in will be available in a future update.</p>
+    <div class="dialog-actions">
+      <button class="primary-button" type="button" autofocus (click)="closeGoogleDemo()">Got it</button>
+    </div>
+  </dialog>
+</div>

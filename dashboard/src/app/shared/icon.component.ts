@@ -38,6 +38,16 @@ import { Component, input } from '@angular/core';
         @case ('panel') { <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /> }
         @case ('back') { <path d="m15 5-7 7 7 7" /> }
         @case ('grid') { <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /> }
+        @case ('search') { <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /> }
+        @case ('users') { <circle cx="9" cy="8" r="3" /><path d="M3 19v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5" /> }
+        @case ('activity') { <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M5 13h4l2-5 3 9 2-4h3" /> }
+        @case ('clock') { <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /> }
+        @case ('settings') { <circle cx="12" cy="12" r="4" /><path d="m9 3 1 2h4l1-2 3 2-1 2 2 3 2 1v3l-2 1-2 3 1 2-3 2-1-2h-4l-1 2-3-2 1-2-2-3-2-1v-3l2-1 2-3-1-2z" /> }
+        @case ('logout') { <path d="M10 4H5v16h5m4-12 4 4-4 4m-6-4h10" /> }
+        @case ('chevron') { <path d="m8 10 4 4 4-4" /> }
+        @case ('plus') { <path d="M12 5v14M5 12h14" /> }
+        @case ('menu') { <path d="M4 7h16M4 12h16M4 17h16" /> }
+        @case ('building') { <path d="M4 21V5h11v16M15 10h5v11M2 21h20M7 8h2m2 0h1M7 12h2m2 0h1M7 16h2m7-2h2" /> }
       }
     </svg>
   `,

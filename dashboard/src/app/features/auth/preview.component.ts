@@ -12,10 +12,11 @@ export class PreviewComponent {
   readonly views = ['Resumes', 'Applications', 'Updates', 'Interviews', 'Documents', 'Insights', 'Progress', 'Versions'];
   readonly icons = ['file', 'briefcase', 'mail', 'calendar', 'layers', 'chart', 'check', 'layers'];
   readonly counts = ['2 files', '12 applied', '5 new', '3 scheduled', '6 files', '30 days', '75%', 'v3.0'];
-  readonly positions = this.views.map((_, index) => {
-    const angle = (-112.5 + index * 45) * Math.PI / 180;
-    return { x: 50 + 37 * Math.cos(angle), y: 50 + 37 * Math.sin(angle) };
-  });
+  readonly positions = [
+    { x: 66, y: 64 }, { x: 220, y: 64 }, { x: 374, y: 64 },
+    { x: 374, y: 160 }, { x: 66, y: 160 }, { x: 66, y: 256 },
+    { x: 220, y: 256 }, { x: 374, y: 256 }
+  ];
   active = 0;
   previous = -1;
   private hovered = false;

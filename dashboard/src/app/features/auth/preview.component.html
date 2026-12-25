@@ -5,26 +5,9 @@
     <h2>Your job search, in sync.</h2>
     <p>Bring applications, resumes, and updates together.</p>
   </div>
-  <div class="career-orbit" [class.is-paused]="paused">
-    <div class="orbit-track" aria-hidden="true"></div>
-    <div class="orbit-tiles">
-      @for (view of views; track view; let i = $index) {
-        <div class="orbit-position" [style.left.%]="positions[i].x" [style.top.%]="positions[i].y">
-          <button type="button" class="orbit-tile" [attr.data-feature]="i" [class.is-active]="active === i"
-            [attr.aria-label]="'Preview ' + view" [attr.aria-pressed]="active === i"
-            (mouseenter)="select(i)" (focus)="select(i)" (click)="select(i)">
-            <jt-icon [name]="icons[i]" />
-            <strong>{{ view }}</strong><small>{{ counts[i] }}</small>
-          </button>
-        </div>
-      }
-    </div>
-    <div class="orbit-center">
-      <div class="orbit-center-icon"><jt-icon name="brand" /></div>
-      <strong>Applications</strong>
-    </div>
+  <div class="map-detail-deck">
     @for (view of views; track view; let i = $index) {
-      <section class="orbit-popover" [attr.data-slot]="i" [attr.data-feature]="i" [class.current]="active === i"
+      <section class="map-detail" [attr.data-slot]="i" [attr.data-feature]="i" [class.current]="active === i"
         [attr.aria-hidden]="active !== i" [attr.inert]="active !== i ? '' : null">
         <div class="popover-heading"><strong>{{ view }}</strong><span>Preview</span></div>
           @switch (i) {
@@ -77,6 +60,25 @@
           }
       </section>
     }
+  </div>
+  <div class="career-map">
+    <svg class="map-connections" viewBox="0 0 440 320" preserveAspectRatio="none" aria-hidden="true">
+      <path class="map-grid" d="M66 64H374V256H66Z M220 64V256 M66 160H374" />
+      @for (point of positions; track $index; let i = $index) {
+        <path class="map-link" [class.is-active]="active === i" [attr.d]="'M220 160 L' + point.x + ' ' + point.y" />
+      }
+    </svg>
+    @for (view of views; track view; let i = $index) {
+      <button type="button" class="map-node" [class.is-active]="active === i"
+        [style.left.%]="positions[i].x / 4.4" [style.top.%]="positions[i].y / 3.2"
+        [attr.aria-label]="'Preview ' + view" [attr.aria-pressed]="active === i"
+        (mouseenter)="select(i)" (focus)="select(i)" (click)="select(i)">
+        <jt-icon [name]="icons[i]" /><span>{{ view }}</span>
+      </button>
+    }
+    <div class="map-hub">
+      <div><jt-icon name="brand" /></div><strong>Applications</strong>
+    </div>
   </div>
   <div class="feature-dots" aria-label="Select a dashboard preview">
     @for (view of views; track view; let i = $index) {

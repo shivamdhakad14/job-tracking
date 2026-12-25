@@ -1,0 +1,197 @@
+<div class="workspace" [class.sidebar-collapsed]="collapsed">
+  <aside class="workspace-sidebar">
+    <div class="workspace-brand">
+      <span class="workspace-mark"><jt-icon name="brand" /></span>
+      <span class="brand-text">Job Tracker</span>
+    </div>
+    <div class="sidebar-label"><span class="nav-text">Menu</span>
+      <button class="icon-action" type="button" (click)="collapsed = !collapsed"
+        [attr.aria-label]="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"><jt-icon name="panel" /></button>
+    </div>
+    <nav aria-label="Workspace navigation">
+      @for (group of navigation; track group.label) {
+        <div class="nav-group">
+          <button class="group-heading" type="button" (click)="toggleGroup(group.label)"
+            [attr.aria-expanded]="!closedGroups.has(group.label)">
+            <span class="nav-text">{{ group.label }}</span><jt-icon class="nav-text" name="chevron" />
+          </button>
+          @if (!closedGroups.has(group.label) || collapsed) {
+            @for (item of group.items; track item.page) {
+              <button class="nav-item" type="button" [class.active]="page === item.page"
+                [attr.aria-current]="page === item.page ? 'page' : null" [attr.aria-label]="item.page"
+                (click)="navigate(item.page)">
+                <jt-icon [name]="item.icon" /><span class="nav-text">{{ item.page }}</span>
+              </button>
+            }
+          }
+        </div>
+      }
+    </nav>
+    <button class="sidebar-signout" type="button" (click)="signOut()" aria-label="Sign out">
+      <jt-icon name="logout" /><span class="nav-text">Sign out</span>
+    </button>
+  </aside>
+
+  <div class="workspace-body">
+    <header class="workspace-header">
+      <div class="breadcrumb"><span>Workspace</span><span class="crumb-divider">/</span><strong>{{ page }}</strong></div>
+      <div class="header-actions">
+        <label class="global-search"><jt-icon name="search" />
+          <input type="search" placeholder="Search applications..." aria-label="Search applications"
+            [ngModel]="query" (ngModelChange)="globalSearchChanged($event)" />
+        </label>
+        <button class="account-avatar" type="button" (click)="navigate('Settings')" aria-label="Account settings">
+          {{ initials(auth.account()?.email || 'JT') }}
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-main">
+      <div class="page-heading">
+        <div><div class="workspace-kicker">JOB WORKSPACE</div><h1>{{ page }}</h1></div>
+        @if (page === 'Dashboard' || page === 'Applications') {
+          <button class="add-button" type="button" (click)="openApplication()"><jt-icon name="plus" /> Add application</button>
+        }
+      </div>
+      <div class="demo-notice"><span class="demo-indicator"></span> Sample workspace · Changes stay in this session</div>
+
+      @if (page === 'Dashboard') {
+        <div class="dashboard-columns">
+          <div class="dashboard-primary">
+            <section class="summary-grid" aria-label="Application summary">
+              <article class="summary-card"><div class="summary-label">Total applications <jt-icon name="briefcase" /></div>
+                <strong>{{ applications.length }} <span>Applications</span></strong><small>All tracked opportunities</small></article>
+              <article class="summary-card"><div class="summary-label">Interviews scheduled <jt-icon name="calendar" /></div>
+                <strong>{{ interviewCount }} <span>Interviews</span></strong><small>Upcoming sessions</small></article>
+              <article class="summary-card"><div class="summary-label">In progress <jt-icon name="activity" /></div>
+                <strong>{{ inProgressCount }} <span>Active</span></strong><small>Applied or interviewing</small></article>
+            </section>
+            <ng-container *ngTemplateOutlet="applicationBoard" />
+            <ng-container *ngTemplateOutlet="sessionPanel" />
+          </div>
+          <aside class="surface company-panel">
+            <div class="surface-heading"><div><h2>Top companies</h2><p>In your application tracker</p></div></div>
+            <label class="company-search"><jt-icon name="search" /><input type="search" placeholder="Find a company"
+              aria-label="Find a company" [(ngModel)]="companyQuery" /></label>
+            <div class="company-list">
+              @for (company of companies; track company.name; let i = $index) {
+                <button class="company-row" type="button" (click)="showCompany(company.name)">
+                  <span class="company-rank">{{ i + 1 }}</span>
+                  <span class="company-avatar" [class]="'company-avatar tone-' + (i % 5)">{{ company.initials }}</span>
+                  <span class="company-info"><strong>{{ company.name }}</strong><small>{{ company.count }} application{{ company.count === 1 ? '' : 's' }}</small></span>
+                  <jt-icon name="arrow" />
+                </button>
+              } @empty { <p class="empty-state">No matching companies.</p> }
+            </div>
+          </aside>
+        </div>
+      } @else if (page === 'Applications') {
+        <ng-container *ngTemplateOutlet="applicationBoard" />
+      } @else if (page === 'Interviews') {
+        <ng-container *ngTemplateOutlet="sessionPanel" />
+      } @else if (page === 'Resume vault') {
+        <section class="surface detail-surface">
+          <div class="surface-heading"><div><h2>Resume vault</h2><p>Keep PDF resumes available during this session.</p></div>
+            <label class="add-button file-button"><jt-icon name="plus" /> Add PDF
+              <input type="file" accept=".pdf,application/pdf" (change)="addResume($event)" /></label>
+          </div>
+          @if (resumeError) { <p class="field-error" role="alert">{{ resumeError }}</p> }
+          @for (file of resumes; track file.url) {
+            <div class="vault-row"><span class="vault-icon"><jt-icon name="file" /></span>
+              <div><strong>{{ file.name }}</strong><small>{{ (file.size / 1024) | number:'1.0-0' }} KB · Local file</small></div>
+              <a [href]="file.url" [download]="file.name">Download</a>
+              <button class="subtle-button" type="button" (click)="removeResume(file)">Remove</button>
+            </div>
+          } @empty { <p class="empty-state">No resumes added yet. Choose a PDF to add it to this session.</p> }
+        </section>
+      } @else if (page === 'Insights') {
+        <section class="surface detail-surface">
+          <div class="surface-heading"><div><h2>Application insights</h2><p>Status distribution across your workspace</p></div></div>
+          @for (item of distribution; track item.status) {
+            <div class="insight-row"><span>{{ item.status }}</span><div class="insight-track"><i [style.width.%]="item.percent"></i></div><strong>{{ item.count }}</strong></div>
+          }
+        </section>
+      } @else {
+        <section class="surface detail-surface">
+          <div class="surface-heading"><div><h2>Account settings</h2><p>Signed-in workspace account</p></div></div>
+          <div class="settings-row"><span>Email</span><strong>{{ auth.account()?.email }}</strong></div>
+          <button class="subtle-button" type="button" (click)="signOut()"><jt-icon name="logout" /> Sign out</button>
+        </section>
+      }
+    </main>
+  </div>
+</div>
+
+<ng-template #applicationBoard>
+  <section class="surface board-surface">
+    <div class="surface-heading">
+      <div><h2>Application status</h2><p>Track your opportunities at a glance</p></div>
+      <label class="filter-select"><span class="sr-only">Filter by status</span>
+        <select [(ngModel)]="statusFilter" (ngModelChange)="searchChanged()">
+          <option>All statuses</option>
+          @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+        </select><jt-icon name="chevron" />
+      </label>
+    </div>
+    <div class="application-grid">
+      @for (app of visibleApplications; track app.id) {
+        <button class="application-card" type="button" [class]="'application-card ' + statusClass(app.status)"
+          (click)="openApplication(app)">
+          <div class="application-identity">
+            <span class="company-avatar" [class]="'company-avatar tone-' + (app.id % 5)">{{ initials(app.company) }}</span>
+            <span><strong>{{ app.company }}</strong><small>{{ app.role }}</small></span>
+          </div>
+          <div class="application-meta">
+            <span><small>Applied</small><b>{{ app.appliedAt | date:'MMM d, y' }}</b></span>
+            <span class="status-pill">{{ app.status }}</span>
+          </div>
+        </button>
+      } @empty { <p class="empty-state">No applications match your search or filter.</p> }
+    </div>
+    <div class="pagination">
+      <span>Page {{ pageIndex + 1 }} of {{ pageCount }}</span>
+      <button class="icon-action" type="button" aria-label="Previous page" [disabled]="pageIndex === 0" (click)="pageIndex = pageIndex - 1"><jt-icon name="back" /></button>
+      <button class="icon-action next" type="button" aria-label="Next page" [disabled]="pageIndex >= pageCount - 1" (click)="pageIndex = pageIndex + 1"><jt-icon name="back" /></button>
+    </div>
+  </section>
+</ng-template>
+
+<ng-template #sessionPanel>
+  <section class="session-section">
+    <div class="session-tabs" aria-label="Interview time filter">
+      @for (tab of ['Upcoming', 'Past', 'All']; track tab) {
+        <button type="button" [class.selected]="sessionTab === tab" (click)="setSessionTab(tab)">{{ tab }}</button>
+      }
+    </div>
+    <div class="surface session-surface">
+      <div class="surface-heading"><div><h2>{{ sessionTab === 'All' ? 'Interview sessions' : sessionTab + ' sessions' }}</h2><p>Your interview schedule</p></div></div>
+      @for (session of sessions; track session.id) {
+        <div class="session-row">
+          <span class="session-icon"><jt-icon name="calendar" /></span>
+          <div class="session-company"><strong>{{ session.company }}</strong><small>{{ session.role }}</small></div>
+          <div class="session-date"><jt-icon name="clock" /> {{ session.interviewAt | date:'EEE, MMM d · h:mm a' }}</div>
+          <button class="subtle-button" type="button" (click)="openApplication(session)">Edit</button>
+        </div>
+      } @empty { <p class="empty-state">No interview sessions in this view.</p> }
+    </div>
+  </section>
+</ng-template>
+
+<dialog #applicationDialog class="application-dialog" aria-labelledby="application-dialog-title">
+  <form (ngSubmit)="saveApplication()">
+    <div class="dialog-title"><h2 id="application-dialog-title">{{ editingId === null ? 'Add application' : 'Edit application' }}</h2>
+      <button class="icon-action" type="button" aria-label="Close" (click)="closeApplication()">×</button></div>
+    <label>Company<input name="company" [(ngModel)]="draft.company" required maxlength="100" /></label>
+    <label>Role<input name="role" [(ngModel)]="draft.role" required maxlength="100" /></label>
+    <div class="dialog-fields">
+      <label>Status<select name="status" [(ngModel)]="draft.status">
+        @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+      </select></label>
+      <label>Applied date<input type="date" name="appliedAt" [(ngModel)]="draft.appliedAt" required /></label>
+    </div>
+    <label>Interview time <small>(optional)</small><input type="datetime-local" name="interviewAt" [(ngModel)]="draft.interviewAt" /></label>
+    @if (dialogError) { <p class="field-error" role="alert">{{ dialogError }}</p> }
+    <div class="dialog-footer"><button class="subtle-button" type="button" (click)="closeApplication()">Cancel</button>
+      <button class="add-button" type="submit">Save application</button></div>
+  </form>
+</dialog>

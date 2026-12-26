@@ -1,9 +1,6 @@
 <div class="workspace" [class.sidebar-collapsed]="collapsed">
   <aside class="workspace-sidebar">
-    <div class="workspace-brand">
-      <span class="workspace-mark"><jt-icon name="brand" /></span>
-      <span class="brand-text">Job Tracker</span>
-    </div>
+    <div class="workspace-brand"><span class="workspace-mark"><jt-icon name="brand" /></span><span class="brand-text">Job Tracker</span></div>
     <div class="sidebar-label"><span class="nav-text">Menu</span>
       <button class="icon-action" type="button" (click)="collapsed = !collapsed"
         [attr.aria-label]="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"><jt-icon name="panel" /></button>
@@ -49,25 +46,27 @@
     <main class="workspace-main">
       <div class="page-heading">
         <div><div class="workspace-kicker">JOB WORKSPACE</div><h1>{{ page }}</h1></div>
-        @if (page === 'Dashboard' || page === 'Applications') {
-          <button class="add-button" type="button" (click)="openApplication()"><jt-icon name="plus" /> Add application</button>
-        }
       </div>
-      <div class="demo-notice"><span class="demo-indicator"></span> Sample workspace · Changes stay in this session</div>
+      @if (loading) { <div class="workspace-feedback" role="status">Loading workspace…</div> }
+      @if (error) {
+        <div class="workspace-feedback error" role="alert">{{ error }}
+          <button class="subtle-button" type="button" (click)="loadWorkspace()">Retry</button>
+        </div>
+      }
 
       @if (page === 'Dashboard') {
         <div class="dashboard-columns">
           <div class="dashboard-primary">
             <section class="summary-grid" aria-label="Application summary">
               <article class="summary-card"><div class="summary-label">Total applications <jt-icon name="briefcase" /></div>
-                <strong>{{ applications.length }} <span>Applications</span></strong><small>All tracked opportunities</small></article>
-              <article class="summary-card"><div class="summary-label">Interviews scheduled <jt-icon name="calendar" /></div>
-                <strong>{{ interviewCount }} <span>Interviews</span></strong><small>Upcoming sessions</small></article>
+                <strong>{{ total }} <span>Applications</span></strong><small>All tracked opportunities</small></article>
+              <article class="summary-card"><div class="summary-label">Interview stage <jt-icon name="calendar" /></div>
+                <strong>{{ interviewCount }} <span>Interviews</span></strong><small>Applications interviewing</small></article>
               <article class="summary-card"><div class="summary-label">In progress <jt-icon name="activity" /></div>
-                <strong>{{ inProgressCount }} <span>Active</span></strong><small>Applied or interviewing</small></article>
+                <strong>{{ inProgressCount }} <span>Active</span></strong><small>Applied, assessment, or interview</small></article>
             </section>
             <ng-container *ngTemplateOutlet="applicationBoard" />
-            <ng-container *ngTemplateOutlet="sessionPanel" />
+            <ng-container *ngTemplateOutlet="interviewPanel" />
           </div>
           <aside class="surface company-panel">
             <div class="surface-heading"><div><h2>Top companies</h2><p>In your application tracker</p></div></div>
@@ -77,38 +76,44 @@
               @for (company of companies; track company.name; let i = $index) {
                 <button class="company-row" type="button" (click)="showCompany(company.name)">
                   <span class="company-rank">{{ i + 1 }}</span>
-                  <span class="company-avatar" [class]="'company-avatar tone-' + (i % 5)">{{ company.initials }}</span>
+                  <span [class]="'company-avatar tone-' + (i % 5)">{{ initials(company.name) }}</span>
                   <span class="company-info"><strong>{{ company.name }}</strong><small>{{ company.count }} application{{ company.count === 1 ? '' : 's' }}</small></span>
                   <jt-icon name="arrow" />
                 </button>
-              } @empty { <p class="empty-state">No matching companies.</p> }
+              } @empty { @if (!loading) { <p class="empty-state">No matching companies.</p> } }
             </div>
           </aside>
         </div>
       } @else if (page === 'Applications') {
         <ng-container *ngTemplateOutlet="applicationBoard" />
       } @else if (page === 'Interviews') {
-        <ng-container *ngTemplateOutlet="sessionPanel" />
+        <ng-container *ngTemplateOutlet="interviewPanel" />
       } @else if (page === 'Resume vault') {
         <section class="surface detail-surface">
-          <div class="surface-heading"><div><h2>Resume vault</h2><p>Keep PDF resumes available during this session.</p></div>
-            <label class="add-button file-button"><jt-icon name="plus" /> Add PDF
-              <input type="file" accept=".pdf,application/pdf" (change)="addResume($event)" /></label>
-          </div>
-          @if (resumeError) { <p class="field-error" role="alert">{{ resumeError }}</p> }
-          @for (file of resumes; track file.url) {
+          <div class="surface-heading"><div><h2>Resume vault</h2><p>Upload and download your resumes.</p></div></div>
+          <form class="resume-upload" (ngSubmit)="uploadResume()">
+            <label>Resume label<input name="resumeLabel" [(ngModel)]="uploadLabel" maxlength="100"
+              placeholder="e.g. Backend engineer" required /></label>
+            <label class="file-button">Choose PDF or DOCX
+              <input #resumeInput type="file" accept=".pdf,.docx" (change)="chooseResume($event)" /></label>
+            <span class="selected-file">{{ uploadFile?.name || 'No file selected' }}</span>
+            <button class="add-button" type="submit" [disabled]="uploading || !uploadFile || !uploadLabel.trim()">
+              {{ uploading ? 'Uploading…' : 'Upload resume' }}
+            </button>
+          </form>
+          @if (uploadError) { <p class="field-error" role="alert">{{ uploadError }}</p> }
+          @for (file of resumes; track file.id) {
             <div class="vault-row"><span class="vault-icon"><jt-icon name="file" /></span>
-              <div><strong>{{ file.name }}</strong><small>{{ (file.size / 1024) | number:'1.0-0' }} KB · Local file</small></div>
-              <a [href]="file.url" [download]="file.name">Download</a>
-              <button class="subtle-button" type="button" (click)="removeResume(file)">Remove</button>
+              <div><strong>{{ file.label }}</strong><small>Added {{ file.createdAt | date:'MMM d, y' }}</small></div>
+              <button class="subtle-button" type="button" (click)="downloadResume(file)">Download</button>
             </div>
-          } @empty { <p class="empty-state">No resumes added yet. Choose a PDF to add it to this session.</p> }
+          } @empty { @if (!loading) { <p class="empty-state">No resumes yet. Upload a file to add one.</p> } }
         </section>
       } @else if (page === 'Insights') {
         <section class="surface detail-surface">
           <div class="surface-heading"><div><h2>Application insights</h2><p>Status distribution across your workspace</p></div></div>
           @for (item of distribution; track item.status) {
-            <div class="insight-row"><span>{{ item.status }}</span><div class="insight-track"><i [style.width.%]="item.percent"></i></div><strong>{{ item.count }}</strong></div>
+            <div class="insight-row"><span>{{ statusLabel(item.status) }}</span><div class="insight-track"><i [style.width.%]="item.percent"></i></div><strong>{{ item.count }}</strong></div>
           }
         </section>
       } @else {
@@ -125,29 +130,67 @@
 <ng-template #applicationBoard>
   <section class="surface board-surface">
     <div class="surface-heading">
-      <div><h2>Application status</h2><p>Track your opportunities at a glance</p></div>
-      <label class="filter-select"><span class="sr-only">Filter by status</span>
-        <select [(ngModel)]="statusFilter" (ngModelChange)="searchChanged()">
-          <option>All statuses</option>
-          @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
-        </select><jt-icon name="chevron" />
-      </label>
-    </div>
-    <div class="application-grid">
-      @for (app of visibleApplications; track app.id) {
-        <button class="application-card" type="button" [class]="'application-card ' + statusClass(app.status)"
-          (click)="openApplication(app)">
-          <div class="application-identity">
-            <span class="company-avatar" [class]="'company-avatar tone-' + (app.id % 5)">{{ initials(app.company) }}</span>
-            <span><strong>{{ app.company }}</strong><small>{{ app.role }}</small></span>
-          </div>
-          <div class="application-meta">
-            <span><small>Applied</small><b>{{ app.appliedAt | date:'MMM d, y' }}</b></span>
-            <span class="status-pill">{{ app.status }}</span>
-          </div>
+      <div><h2>Application history</h2></div>
+      <div class="table-actions">
+        <label class="filter-select"><span class="sr-only">Filter by status</span>
+          <select [(ngModel)]="statusFilter" (ngModelChange)="pageIndex = 0">
+            <option>All statuses</option>
+            @for (status of statuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }
+          </select><jt-icon name="chevron" />
+        </label>
+        <button class="add-button" type="button" (click)="openApplication()" [disabled]="loading">
+          <jt-icon name="plus" /> New
         </button>
-      } @empty { <p class="empty-state">No applications match your search or filter.</p> }
+      </div>
     </div>
+    <div class="application-table-scroll" tabindex="0" role="region" aria-label="Application history table">
+      <table class="application-table">
+        <thead><tr>
+          @for (column of tableColumns; track column.key) {
+            <th scope="col" [attr.aria-sort]="sortColumn === column.key ? (sortAscending ? 'ascending' : 'descending') : 'none'">
+              <button type="button" class="column-sort" (click)="sortBy(column.key)">
+                <jt-icon [name]="column.icon" /> {{ column.label }}
+                @if (sortColumn === column.key) { <span class="sort-indicator">{{ sortAscending ? '↑' : '↓' }}</span> }
+              </button>
+            </th>
+          }
+        </tr></thead>
+        <tbody>
+          @for (app of visibleApplications; track app.id) {
+            <tr>
+              @for (column of tableColumns; track column.key) {
+                <td>
+                  @switch (column.key) {
+                    @case ('company') {
+                      <button class="table-company" type="button" (click)="openApplication(app)">
+                        <jt-icon name="file" /> {{ app.company }}
+                      </button>
+                    }
+                    @case ('status') {
+                      <span [class]="'table-status ' + app.status.toLowerCase()">{{ statusLabel(app.status) }}</span>
+                    }
+                    @case ('appliedAt') { {{ app.appliedAt ? (app.appliedAt | date:'MMMM d, y') : '—' }} }
+                    @case ('jobUrl') {
+                      @if (app.jobUrl) { <a [href]="app.jobUrl" target="_blank" rel="noopener noreferrer">Website ↗</a> }
+                      @else { <span class="table-empty">—</span> }
+                    }
+                    @default { {{ app[column.key] || '—' }} }
+                  }
+                </td>
+              }
+            </tr>
+          } @empty {
+            @if (!loading) { <tr><td [attr.colspan]="tableColumns.length" class="table-empty">No applications match your search or filter.</td></tr> }
+          }
+          <tr><td [attr.colspan]="tableColumns.length" class="new-application-cell">
+            <button class="new-application-row" type="button" (click)="openApplication()" [disabled]="loading">
+              <jt-icon name="plus" /> New application
+            </button>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-count">Count <strong>{{ filteredApplications.length }}</strong></div>
     <div class="pagination">
       <span>Page {{ pageIndex + 1 }} of {{ pageCount }}</span>
       <button class="icon-action" type="button" aria-label="Previous page" [disabled]="pageIndex === 0" (click)="pageIndex = pageIndex - 1"><jt-icon name="back" /></button>
@@ -156,24 +199,16 @@
   </section>
 </ng-template>
 
-<ng-template #sessionPanel>
-  <section class="session-section">
-    <div class="session-tabs" aria-label="Interview time filter">
-      @for (tab of ['Upcoming', 'Past', 'All']; track tab) {
-        <button type="button" [class.selected]="sessionTab === tab" (click)="setSessionTab(tab)">{{ tab }}</button>
-      }
-    </div>
-    <div class="surface session-surface">
-      <div class="surface-heading"><div><h2>{{ sessionTab === 'All' ? 'Interview sessions' : sessionTab + ' sessions' }}</h2><p>Your interview schedule</p></div></div>
-      @for (session of sessions; track session.id) {
-        <div class="session-row">
-          <span class="session-icon"><jt-icon name="calendar" /></span>
-          <div class="session-company"><strong>{{ session.company }}</strong><small>{{ session.role }}</small></div>
-          <div class="session-date"><jt-icon name="clock" /> {{ session.interviewAt | date:'EEE, MMM d · h:mm a' }}</div>
-          <button class="subtle-button" type="button" (click)="openApplication(session)">Edit</button>
-        </div>
-      } @empty { <p class="empty-state">No interview sessions in this view.</p> }
-    </div>
+<ng-template #interviewPanel>
+  <section class="surface session-surface">
+    <div class="surface-heading"><div><h2>Interview stage</h2><p>Applications currently in the interview stage</p></div></div>
+    @for (app of interviews; track app.id) {
+      <div class="session-row">
+        <span class="session-icon"><jt-icon name="calendar" /></span>
+        <div class="session-company"><strong>{{ app.company }}</strong><small>{{ app.role }}</small></div>
+        <button class="subtle-button" type="button" (click)="openApplication(app)">View application</button>
+      </div>
+    } @empty { @if (!loading) { <p class="empty-state">No applications in the interview stage yet.</p> } }
   </section>
 </ng-template>
 
@@ -181,17 +216,38 @@
   <form (ngSubmit)="saveApplication()">
     <div class="dialog-title"><h2 id="application-dialog-title">{{ editingId === null ? 'Add application' : 'Edit application' }}</h2>
       <button class="icon-action" type="button" aria-label="Close" (click)="closeApplication()">×</button></div>
-    <label>Company<input name="company" [(ngModel)]="draft.company" required maxlength="100" /></label>
-    <label>Role<input name="role" [(ngModel)]="draft.role" required maxlength="100" /></label>
+    <label>Company<input name="company" [(ngModel)]="draft.company" required maxlength="200" /></label>
+    <label>Role<input name="role" [(ngModel)]="draft.role" required maxlength="200" /></label>
     <div class="dialog-fields">
       <label>Status<select name="status" [(ngModel)]="draft.status">
-        @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+        @for (status of statuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }
       </select></label>
-      <label>Applied date<input type="date" name="appliedAt" [(ngModel)]="draft.appliedAt" required /></label>
+      <label>Applied date<input type="datetime-local" name="appliedAt" [(ngModel)]="draft.appliedAt" /></label>
     </div>
-    <label>Interview time <small>(optional)</small><input type="datetime-local" name="interviewAt" [(ngModel)]="draft.interviewAt" /></label>
+    <label>Resume<select name="resumeId" [(ngModel)]="draft.resumeId">
+      <option value="">No resume linked</option>
+      @for (file of resumes; track file.id) { <option [value]="file.id">{{ file.label }}</option> }
+    </select></label>
+    <label>Job URL<input type="url" name="jobUrl" [(ngModel)]="draft.jobUrl" maxlength="1000" /></label>
+    <label>Description<textarea name="description" [(ngModel)]="draft.description" rows="3"></textarea></label>
+    <div class="dialog-fields">
+      <label>Source<input name="source" [(ngModel)]="draft.source" maxlength="100" /></label>
+      <label>Salary<input name="salary" [(ngModel)]="draft.salary" maxlength="100" /></label>
+    </div>
+    <label>Contact<input name="contact" [(ngModel)]="draft.contact" maxlength="200" /></label>
     @if (dialogError) { <p class="field-error" role="alert">{{ dialogError }}</p> }
-    <div class="dialog-footer"><button class="subtle-button" type="button" (click)="closeApplication()">Cancel</button>
-      <button class="add-button" type="submit">Save application</button></div>
+    @if (confirmingDelete) {
+      <div class="delete-confirmation" role="alert">Delete this application permanently?
+        <button class="subtle-button" type="button" (click)="confirmingDelete = false">Keep</button>
+        <button class="delete-button" type="button" [disabled]="saving" (click)="deleteApplication()">Confirm delete</button>
+      </div>
+    }
+    <div class="dialog-footer">
+      @if (editingId && !confirmingDelete) {
+        <button class="delete-button" type="button" [disabled]="saving" (click)="deleteApplication()">Delete</button>
+      }
+      <button class="subtle-button" type="button" (click)="closeApplication()">Cancel</button>
+      <button class="add-button" type="submit" [disabled]="saving">{{ saving ? 'Saving…' : 'Save application' }}</button>
+    </div>
   </form>
 </dialog>

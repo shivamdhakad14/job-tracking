@@ -1,21 +1,22 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, ViewChild, inject } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, DestroyRef, ElementRef, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { finalize, forkJoin } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import {
+  APPLICATION_STATUSES, ApplicationInput, ApplicationStatus, JobApplication, Resume, WorkspaceApiService
+} from '../../core/workspace-api.service';
 import { IconComponent } from '../../shared/icon.component';
 
-type Status = 'Saved' | 'Applied' | 'Interviewing' | 'Offer' | 'Rejected';
 type Page = 'Dashboard' | 'Applications' | 'Interviews' | 'Resume vault' | 'Insights' | 'Settings';
-interface Application {
-  id: number;
-  company: string;
-  role: string;
-  status: Status;
-  appliedAt: string;
-  interviewAt: string;
+type SortColumn = 'company' | 'role' | 'status' | 'appliedAt' | 'salary' | 'source' | 'jobUrl' | 'contact' | 'resumeLabel';
+interface Draft {
+  company: string; role: string; status: ApplicationStatus; appliedAt: string;
+  jobUrl: string; description: string; resumeId: string; source: string; salary: string; contact: string;
 }
-interface ResumeFile { name: string; url: string; size: number }
 
 @Component({
   selector: 'app-home',
@@ -26,9 +27,12 @@ interface ResumeFile { name: string; url: string; size: number }
 })
 export class HomeComponent {
   readonly auth = inject(AuthService);
+  private readonly api = inject(WorkspaceApiService);
   private readonly router = inject(Router);
+  private readonly destroy = inject(DestroyRef);
   @ViewChild('applicationDialog') private dialog?: ElementRef<HTMLDialogElement>;
-  readonly statuses: Status[] = ['Saved', 'Applied', 'Interviewing', 'Offer', 'Rejected'];
+  @ViewChild('resumeInput') private resumeInput?: ElementRef<HTMLInputElement>;
+  readonly statuses = APPLICATION_STATUSES;
   readonly navigation: { label: string; items: { page: Page; icon: string }[] }[] = [
     { label: 'Workspace', items: [
       { page: 'Dashboard', icon: 'grid' }, { page: 'Applications', icon: 'briefcase' },
@@ -42,40 +46,68 @@ export class HomeComponent {
   collapsed = window.matchMedia('(max-width: 760px)').matches;
   readonly closedGroups = new Set<string>();
   query = '';
-  statusFilter = 'All statuses';
   companyQuery = '';
-  sessionTab: 'Upcoming' | 'Past' | 'All' = 'Upcoming';
+  statusFilter = 'All statuses';
   pageIndex = 0;
-  readonly pageSize = 8;
-  readonly resumes: ResumeFile[] = [];
-  resumeError = '';
-  private nextId = 20;
-  private readonly now = Date.now();
-  private dateOffset(days: number, hour = 10): string {
-    const d = new Date(this.now);
-    d.setDate(d.getDate() + days);
-    d.setHours(hour, 30, 0, 0);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  }
-  applications: Application[] = [
-    { id: 1, company: 'Microsoft', role: 'Software Engineer', status: 'Interviewing', appliedAt: this.dateOffset(-8), interviewAt: this.dateOffset(2, 14) },
-    { id: 2, company: 'Apple', role: 'Frontend Engineer', status: 'Applied', appliedAt: this.dateOffset(-6), interviewAt: '' },
-    { id: 3, company: 'Amazon', role: 'Backend Developer', status: 'Interviewing', appliedAt: this.dateOffset(-12), interviewAt: this.dateOffset(4, 11) },
-    { id: 4, company: 'Google', role: 'Product Engineer', status: 'Offer', appliedAt: this.dateOffset(-18), interviewAt: '' },
-    { id: 5, company: 'Stripe', role: 'Full Stack Engineer', status: 'Applied', appliedAt: this.dateOffset(-4), interviewAt: '' },
-    { id: 6, company: 'Figma', role: 'UI Engineer', status: 'Saved', appliedAt: this.dateOffset(-2), interviewAt: '' },
-    { id: 7, company: 'Atlassian', role: 'Java Developer', status: 'Interviewing', appliedAt: this.dateOffset(-10), interviewAt: this.dateOffset(6, 15) },
-    { id: 8, company: 'Notion', role: 'Platform Engineer', status: 'Rejected', appliedAt: this.dateOffset(-20), interviewAt: this.dateOffset(-3) },
-    { id: 9, company: 'Microsoft', role: 'Data Engineer', status: 'Applied', appliedAt: this.dateOffset(-5), interviewAt: '' },
-    { id: 10, company: 'Amazon', role: 'Cloud Engineer', status: 'Saved', appliedAt: this.dateOffset(-1), interviewAt: '' },
-    { id: 11, company: 'Google', role: 'Infrastructure Engineer', status: 'Applied', appliedAt: this.dateOffset(-7), interviewAt: '' }
+  sortColumn: SortColumn = 'company';
+  sortAscending = true;
+  readonly tableColumns: { key: SortColumn; label: string; icon: string }[] = [
+    { key: 'company', label: 'Company', icon: 'building' },
+    { key: 'role', label: 'Position', icon: 'briefcase' },
+    { key: 'status', label: 'Status', icon: 'check' },
+    { key: 'appliedAt', label: 'Application date', icon: 'calendar' },
+    { key: 'salary', label: 'Salary', icon: 'dollar' },
+    { key: 'source', label: 'Source', icon: 'layers' },
+    { key: 'jobUrl', label: 'Website', icon: 'link' },
+    { key: 'contact', label: 'Contact', icon: 'users' },
+    { key: 'resumeLabel', label: 'Resume', icon: 'file' }
   ];
-  draft: Application = this.emptyDraft();
-  editingId: number | null = null;
+  readonly pageSize = 8;
+  applications: JobApplication[] = [];
+  resumes: Resume[] = [];
+  total = 0;
+  counts: Partial<Record<ApplicationStatus, number>> = {};
+  loading = false;
+  saving = false;
+  uploading = false;
+  error = '';
   dialogError = '';
+  uploadError = '';
+  uploadLabel = '';
+  uploadFile: File | null = null;
+  editingId: string | null = null;
+  confirmingDelete = false;
+  draft = this.emptyDraft();
 
-  private emptyDraft(): Application {
-    return { id: 0, company: '', role: '', status: 'Applied', appliedAt: this.dateOffset(0).slice(0, 10), interviewAt: '' };
+  private get userId(): string { return this.auth.account()?.userId || ''; }
+
+  constructor() {
+    if (!this.userId) {
+      void this.router.navigate(['/login']);
+      return;
+    }
+    this.loadWorkspace();
+  }
+
+  loadWorkspace(): void {
+    if (!this.userId || this.loading) return;
+    this.loading = true;
+    this.error = '';
+    forkJoin({
+      applications: this.api.listApplications(this.userId),
+      resumes: this.api.listResumes(this.userId),
+      total: this.api.countApplications(this.userId),
+      counts: forkJoin(this.statuses.map(status => this.api.countApplications(this.userId, status)))
+    }).pipe(finalize(() => this.loading = false), takeUntilDestroyed(this.destroy)).subscribe({
+      next: data => {
+        this.applications = data.applications;
+        this.resumes = data.resumes;
+        this.total = data.total;
+        this.counts = Object.fromEntries(this.statuses.map((status, index) => [status, data.counts[index]]));
+        this.pageIndex = Math.min(this.pageIndex, this.pageCount - 1);
+      },
+      error: err => this.error = this.message(err)
+    });
   }
 
   navigate(page: Page): void {
@@ -90,119 +122,187 @@ export class HomeComponent {
     else this.closedGroups.add(group);
   }
 
-  get filteredApplications(): Application[] {
+  globalSearchChanged(value: string): void {
+    if (this.page !== 'Dashboard' && this.page !== 'Applications') this.navigate('Applications');
+    this.query = value;
+    this.pageIndex = 0;
+  }
+
+  get filteredApplications(): JobApplication[] {
     const q = this.query.trim().toLowerCase();
     return this.applications.filter(a =>
       (this.statusFilter === 'All statuses' || a.status === this.statusFilter) &&
-      (!q || [a.company, a.role, a.status].some(v => v.toLowerCase().includes(q))));
+      (!q || [a.company, a.role, a.status].some(v => v.toLowerCase().includes(q))))
+      .sort((a, b) => {
+        const x = a[this.sortColumn] || '';
+        const y = b[this.sortColumn] || '';
+        return (this.sortAscending ? 1 : -1) * x.localeCompare(y, undefined, { numeric: true });
+      });
   }
 
-  get visibleApplications(): Application[] {
+  sortBy(column: SortColumn): void {
+    if (this.sortColumn === column) this.sortAscending = !this.sortAscending;
+    else { this.sortColumn = column; this.sortAscending = true; }
+    this.pageIndex = 0;
+  }
+
+  get visibleApplications(): JobApplication[] {
     return this.filteredApplications.slice(this.pageIndex * this.pageSize, (this.pageIndex + 1) * this.pageSize);
   }
 
   get pageCount(): number { return Math.max(1, Math.ceil(this.filteredApplications.length / this.pageSize)); }
-  get interviewCount(): number {
-    return this.applications.filter(a => a.interviewAt && new Date(a.interviewAt).getTime() >= this.now).length;
-  }
-  get inProgressCount(): number { return this.applications.filter(a => a.status === 'Applied' || a.status === 'Interviewing').length; }
+  get interviewCount(): number { return this.counts.INTERVIEW || 0; }
+  get inProgressCount(): number { return (this.counts.APPLIED || 0) + (this.counts.ASSESSMENT || 0) + this.interviewCount; }
+  get interviews(): JobApplication[] { return this.applications.filter(a => a.status === 'INTERVIEW'); }
 
-  get sessions(): Application[] {
-    const q = this.query.trim().toLowerCase();
-    return this.applications.filter(a => a.interviewAt &&
-      (this.sessionTab === 'All' || (this.sessionTab === 'Upcoming'
-        ? new Date(a.interviewAt).getTime() >= this.now : new Date(a.interviewAt).getTime() < this.now)) &&
-      (!q || (a.company + ' ' + a.role).toLowerCase().includes(q)))
-      .sort((a, b) => a.interviewAt.localeCompare(b.interviewAt));
-  }
-
-  get companies(): { name: string; count: number; initials: string }[] {
+  get companies(): { name: string; count: number }[] {
     const counts = new Map<string, number>();
     for (const app of this.applications) counts.set(app.company, (counts.get(app.company) || 0) + 1);
-    return [...counts].map(([name, count]) => ({ name, count, initials: this.initials(name) }))
+    return [...counts].map(([name, count]) => ({ name, count }))
       .filter(c => c.name.toLowerCase().includes(this.companyQuery.trim().toLowerCase()))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
 
-  get distribution(): { status: Status; count: number; percent: number }[] {
-    return this.statuses.map(status => {
-      const count = this.applications.filter(a => a.status === status).length;
-      return { status, count, percent: this.applications.length ? count / this.applications.length * 100 : 0 };
-    });
+  get distribution(): { status: ApplicationStatus; count: number; percent: number }[] {
+    return this.statuses.map(status => ({
+      status, count: this.counts[status] || 0,
+      percent: this.total ? (this.counts[status] || 0) / this.total * 100 : 0
+    }));
+  }
+
+  statusLabel(status: ApplicationStatus): string {
+    return status.charAt(0) + status.slice(1).toLowerCase();
   }
 
   initials(name: string): string {
     return name.trim().split(/\s+/).slice(0, 2).map(s => s[0] || '').join('').toUpperCase();
   }
 
-  statusClass(status: Status): string { return status.toLowerCase(); }
-
-  searchChanged(): void { this.pageIndex = 0; }
-
-  globalSearchChanged(value: string): void {
-    if (this.page !== 'Dashboard' && this.page !== 'Applications') this.navigate('Applications');
-    this.query = value;
-    this.searchChanged();
+  private emptyDraft(): Draft {
+    return { company: '', role: '', status: 'SAVED', appliedAt: '', jobUrl: '', description: '',
+      resumeId: '', source: '', salary: '', contact: '' };
   }
 
-  setSessionTab(tab: string): void {
-    if (tab === 'Upcoming' || tab === 'Past' || tab === 'All') this.sessionTab = tab;
+  private localDateTime(value: string | null): string {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
 
-
-  openApplication(app?: Application): void {
-    this.editingId = app?.id ?? null;
-    this.draft = app ? { ...app, appliedAt: app.appliedAt.slice(0, 10) } : this.emptyDraft();
+  openApplication(app?: JobApplication): void {
     this.dialogError = '';
-    this.dialog?.nativeElement.showModal();
+    this.confirmingDelete = false;
+    this.editingId = app?.id || null;
+    if (!app) {
+      this.draft = this.emptyDraft();
+      this.dialog?.nativeElement.showModal();
+      return;
+    }
+    this.api.getApplication(this.userId, app.id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: current => {
+        this.draft = {
+          company: current.company, role: current.role, status: current.status,
+          appliedAt: this.localDateTime(current.appliedAt), jobUrl: current.jobUrl || '',
+          description: current.description || '', resumeId: current.resumeId || '',
+          source: current.source || '', salary: current.salary || '', contact: current.contact || ''
+        };
+        this.dialog?.nativeElement.showModal();
+      },
+      error: err => this.error = this.message(err)
+    });
   }
 
   closeApplication(): void { this.dialog?.nativeElement.close(); }
 
   saveApplication(): void {
-    if (!this.draft.company.trim() || !this.draft.role.trim() || !this.draft.appliedAt) {
-      this.dialogError = 'Enter a company, role and application date.';
+    if (this.saving) return;
+    if (!this.draft.company.trim() || !this.draft.role.trim()) {
+      this.dialogError = 'Enter a company and role.';
       return;
     }
-    const saved = { ...this.draft, company: this.draft.company.trim(), role: this.draft.role.trim(), id: this.editingId ?? this.nextId++ };
-    this.applications = this.editingId === null ? [saved, ...this.applications]
-      : this.applications.map(a => a.id === this.editingId ? saved : a);
-    this.pageIndex = 0;
-    this.closeApplication();
-  }
-
-  addResume(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      this.resumeError = 'Choose a PDF file.';
-    } else {
-      this.resumes.push({ name: file.name, size: file.size, url: URL.createObjectURL(file) });
-      this.resumeError = '';
+    const d = this.draft;
+    const appliedAt = d.appliedAt ? new Date(d.appliedAt) : null;
+    if (appliedAt && Number.isNaN(appliedAt.getTime())) {
+      this.dialogError = 'Enter a valid application date.';
+      return;
     }
-    input.value = '';
+    const input: ApplicationInput = {
+      company: d.company.trim(), role: d.role.trim(), status: d.status,
+      appliedAt: appliedAt?.toISOString() || null, jobUrl: d.jobUrl.trim() || null,
+      description: d.description.trim() || null, resumeId: d.resumeId || null,
+      source: d.source.trim() || null, salary: d.salary.trim() || null, contact: d.contact.trim() || null
+    };
+    this.saving = true;
+    this.dialogError = '';
+    const request = this.editingId ? this.api.updateApplication(this.userId, this.editingId, input)
+      : this.api.createApplication(this.userId, input);
+    request.pipe(finalize(() => this.saving = false), takeUntilDestroyed(this.destroy)).subscribe({
+      next: () => { this.closeApplication(); this.pageIndex = 0; this.loadWorkspace(); },
+      error: err => this.dialogError = this.message(err)
+    });
   }
 
-  removeResume(file: ResumeFile): void {
-    URL.revokeObjectURL(file.url);
-    const index = this.resumes.indexOf(file);
-    if (index >= 0) this.resumes.splice(index, 1);
+  deleteApplication(): void {
+    if (!this.editingId || this.saving) return;
+    if (!this.confirmingDelete) { this.confirmingDelete = true; return; }
+    this.saving = true;
+    this.api.deleteApplication(this.userId, this.editingId)
+      .pipe(finalize(() => this.saving = false), takeUntilDestroyed(this.destroy)).subscribe({
+        next: () => { this.closeApplication(); this.pageIndex = 0; this.loadWorkspace(); },
+        error: err => this.dialogError = this.message(err)
+      });
   }
 
-  ngOnDestroy(): void { this.resumes.forEach(file => URL.revokeObjectURL(file.url)); }
-
-  showCompany(company: string): void {
-    this.navigate('Applications');
-    this.query = company;
+  chooseResume(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.uploadFile = input.files?.[0] || null;
+    this.uploadError = '';
+    if (this.uploadFile && !/\.(pdf|docx)$/i.test(this.uploadFile.name)) {
+      this.uploadError = 'Choose a PDF or DOCX file.';
+      this.uploadFile = null;
+      input.value = '';
+    }
+    if (this.uploadFile && !this.uploadLabel) this.uploadLabel = this.uploadFile.name.replace(/\.[^.]+$/, '').slice(0, 100);
   }
 
-  constructor() {
-    if (!this.auth.account()) void this.router.navigate(['/login']);
+  uploadResume(): void {
+    if (this.uploading) return;
+    if (!this.uploadFile || !this.uploadLabel.trim()) { this.uploadError = 'Choose a file and enter a label.'; return; }
+    this.uploading = true;
+    this.uploadError = '';
+    this.api.uploadResume(this.userId, this.uploadLabel.trim(), this.uploadFile)
+      .pipe(finalize(() => this.uploading = false), takeUntilDestroyed(this.destroy)).subscribe({
+        next: () => {
+          this.uploadFile = null;
+          this.uploadLabel = '';
+          if (this.resumeInput) this.resumeInput.nativeElement.value = '';
+          this.loadWorkspace();
+        },
+        error: err => this.uploadError = this.message(err)
+      });
   }
 
-  signOut(): void {
-    this.auth.signOut();
-    void this.router.navigate(['/login']);
+  downloadResume(resume: Resume): void {
+    const tab = window.open('', '_blank');
+    this.api.downloadResume(this.userId, resume.id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: url => {
+        if (tab) { tab.opener = null; tab.location.href = url; }
+        else this.error = 'Allow pop-ups to open the resume download.';
+      },
+      error: err => { tab?.close(); this.error = this.message(err); }
+    });
   }
+
+  showCompany(company: string): void { this.navigate('Applications'); this.query = company; }
+
+  private message(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      if (err.status === 0) return 'Cannot connect to the server. Please try again.';
+      return err.error?.message || err.error?.detail || 'The request could not be completed.';
+    }
+    return err instanceof Error ? err.message : 'The request could not be completed.';
+  }
+
+  signOut(): void { this.auth.signOut(); void this.router.navigate(['/login']); }
 }

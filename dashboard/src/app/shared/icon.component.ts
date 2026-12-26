@@ -48,6 +48,8 @@ import { Component, input } from '@angular/core';
         @case ('plus') { <path d="M12 5v14M5 12h14" /> }
         @case ('menu') { <path d="M4 7h16M4 12h16M4 17h16" /> }
         @case ('building') { <path d="M4 21V5h11v16M15 10h5v11M2 21h20M7 8h2m2 0h1M7 12h2m2 0h1M7 16h2m7-2h2" /> }
+        @case ('link') { <path d="m10 13 4-4m-6 7-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 1 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(2 0)" /> }
+        @case ('dollar') { <path d="M12 2v20m5-15c-1-2-3-3-5-3-3 0-5 2-5 5 0 5 10 2 10 7 0 3-2 4-5 4-2 0-5-1-6-3" /> }
       }
     </svg>
   `,
